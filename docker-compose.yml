@@ -1,0 +1,39 @@
+version: "3.8"
+
+# Personal, legal practice lab.
+# Everything here runs isolated on your own machine.
+# Only attack these containers, never systems you don't own or have written permission to test.
+
+networks:
+  hacklab:
+    driver: bridge
+    internal: false   # set to true to fully air-gap the lab from the internet
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop
+    container_name: juice-shop
+    ports:
+      - "3000:3000"
+    networks:
+      - hacklab
+    restart: unless-stopped
+
+  dvwa:
+    image: vulnerables/web-dvwa
+    container_name: dvwa
+    ports:
+      - "8080:80"
+    networks:
+      - hacklab
+    restart: unless-stopped
+
+  metasploitable:
+    image: tleemcjr/metasploitable2
+    container_name: metasploitable
+    networks:
+      - hacklab
+    restart: unless-stopped
+    # Metasploitable has many open services by design (ftp, telnet, etc.)
+    # Deliberately not exposing ports to the host; scan it via its container IP
+    # on the hacklab network instead (see README-Windows.md).

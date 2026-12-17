@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Lab Scan Reports</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#13161d; --panel2:#181c25; --border:#262b36;
+    --text:#e7e9ee; --muted:#9aa3b2; --accent:#5eead4; --accent2:#60a5fa;
+    --danger:#f87171; --ok:#4ade80; --warn:#fbbf24;
+  }
+  @media (prefers-color-scheme: light){
+    :root:not([data-theme="dark"]){
+      --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f1f4; --border:#e2e4ea;
+      --text:#1a1d24; --muted:#5b6474; --accent:#0d9488; --accent2:#2563eb;
+      --danger:#dc2626; --ok:#16a34a; --warn:#b45309;
+    }
+  }
+  :root[data-theme="light"]{
+    --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f1f4; --border:#e2e4ea;
+    --text:#1a1d24; --muted:#5b6474; --accent:#0d9488; --accent2:#2563eb;
+    --danger:#dc2626; --ok:#16a34a; --warn:#b45309;
+  }
+  * { box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  header{
+    padding:20px clamp(16px,4vw,40px); border-bottom:1px solid var(--border);
+    display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
+  }
+  h1{ font-size:1.25rem; margin:0; }
+  .sub{ color:var(--muted); font-size:.85rem; margin-top:2px; }
+  main{ max-width:1000px; margin:0 auto; padding:24px clamp(16px,4vw,40px) 60px; }
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:20px; margin-bottom:24px;
+  }
+  label{ display:block; font-size:.8rem; color:var(--muted); margin-bottom:6px; }
+  input,select,textarea{
+    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:10px 12px; font-size:.9rem; font-family:inherit;
+  }
+  textarea{ min-height:160px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.8rem; resize:vertical; }
+  .row{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+  @media (max-width:560px){ .row{ grid-template-columns:1fr; } }
+  button{
+    background:var(--accent2); color:#0b0d12; border:none; border-radius:8px;
+    padding:10px 18px; font-weight:600; cursor:pointer; font-size:.9rem;
+  }
+  button:hover{ opacity:.9; }
+  button.secondary{ background:var(--panel2); color:var(--text); border:1px solid var(--border); }
+  .status{ font-size:.8rem; margin-top:10px; min-height:1.2em; }
+  .status.ok{ color:var(--ok); } .status.err{ color:var(--danger); }
+  table{ width:100%; border-collapse:collapse; font-size:.85rem; }
+  th,td{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th{ color:var(--muted); font-weight:600; font-size:.75rem; text-transform:uppercase; letter-spacing:.03em; }
+  tr:hover td{ background:var(--panel2); }
+  .pill{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:.7rem; font-weight:600; }
+  .pill.nmap{ background:#1e3a5f; color:#7dd3fc; }
+  .pill.wireshark{ background:#3b2f5e; color:#c4b5fd; }
+  .pill.burp, .pill.zap{ background:#5e3a1e; color:#fdba74; }
+  .pill.other{ background:var(--panel2); color:var(--muted); }
+  .scroll-x{ overflow-x:auto; }
+  .empty{ color:var(--muted); font-size:.85rem; padding:20px 0; text-align:center; }
+  .ports{ font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.78rem; white-space:pre-wrap; }
+  .toolbar{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
+  .toolbar input, .toolbar select{ width:auto; min-width:140px; }
+  .count{ color:var(--muted); font-size:.8rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🧪 Lab Scan Reports</h1>
+    <div class="sub">Paste output from your own lab's Nmap / Wireshark / Burp / ZAP runs — nothing here scans anything for you.</div>
+  </div>
+  <button class="secondary" id="themeToggle">🌓 Theme</button>
+</header>
+
+<main>
+
+  <section class="panel">
+    <h2 style="margin-top:0;font-size:1rem;">Log a scan</h2>
+
+    <div class="row">
+      <div>
+        <label for="target">Target (your lab host/IP)</label>
+        <input id="target" placeholder="e.g. 192.168.1.42 (Juice Shop)" />
+      </div>
+      <div>
+        <label for="scanType">Tool</label>
+        <select id="scanType">
+          <option value="nmap">Nmap</option>
+          <option value="wireshark">Wireshark (exported text/CSV)</option>
+          <option value="burp">Burp Suite</option>
+          <option value="zap">OWASP ZAP</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="rawOutput">Raw output</label>
+    <textarea id="rawOutput" placeholder="Paste raw Nmap/Wireshark/Burp/ZAP output here..."></textarea>
+
+    <label for="notes" style="margin-top:12px;">Your notes / findings (optional)</label>
+    <input id="notes" placeholder="e.g. Found open port 21 (FTP) running vsftpd 2.3.4 - known backdoor CVE" />
+
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button id="saveBtn">Save &amp; parse</button>
+      <button class="secondary" id="clearBtn">Clear</button>
+    </div>
+    <div id="status" class="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2 style="margin-top:0;font-size:1rem;">Report history</h2>
+    <div class="toolbar">
+      <input id="filterTarget" placeholder="Filter by target..." />
+      <select id="filterTool">
+        <option value="">All tools</option>
+        <option value="nmap">Nmap</option>
+        <option value="wireshark">Wireshark</option>
+        <option value="burp">Burp</option>
+        <option value="zap">ZAP</option>
+        <option value="other">Other</option>
+      </select>
+      <button class="secondary" id="refreshBtn">↻ Refresh</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="scroll-x">
+      <table id="resultsTable">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>Target</th>
+            <th>Tool</th>
+            <th>Parsed findings</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+      <div class="empty" id="emptyMsg" style="display:none;">No scans logged yet. Run a tool in your lab, then paste the output above.</div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const SUPABASE_URL = "https://acdwxnxcoudaychuedvh.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFjZHd4bnhjb3VkYXljaHVlZHZoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzOTA2MjQsImV4cCI6MjEwOTk2NjYyNH0.AGZekDAipPn1vWZPhTW1a_ytGCRQpvhXXl1Rbha5hiU";
+const TABLE = "scans";
+
+function sb(path, opts={}){
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...opts,
+    headers: {
+      "apikey": SUPABASE_ANON_KEY,
+      "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      "Prefer": opts.prefer || "return=representation",
+      ...(opts.headers||{})
+    }
+  });
+}
+
+// --- Parsers: pull a short "findings" summary out of raw tool output ---
+function parseNmap(text){
+  const lines = text.split("\n");
+  const open = lines.filter(l => /open/i.test(l) && /\/(tcp|udp)/i.test(l));
+  if (!open.length) return "No obvious open-port lines detected.";
+  return open.slice(0, 20).map(l => l.trim()).join("\n");
+}
+function parseWireshark(text){
+  const lines = text.split("\n").filter(Boolean);
+  const proto = {};
+  lines.forEach(l => {
+    const m = l.match(/\b(TCP|UDP|HTTP|HTTPS|DNS|ARP|ICMP|TLS)\b/i);
+    if (m) { const p = m[1].toUpperCase(); proto[p] = (proto[p]||0)+1; }
+  });
+  const summary = Object.entries(proto).sort((a,b)=>b[1]-a[1]).map(([p,c])=>`${p}: ${c}`).join(", ");
+  return summary || `${lines.length} lines captured (no recognizable protocol tally).`;
+}
+function parseBurpZap(text){
+  const lines = text.split("\n");
+  const hits = lines.filter(l => /(high|medium|low|critical|vulnerability|alert|xss|sqli|injection)/i.test(l));
+  if (!hits.length) return "No obvious severity/alert lines detected — review raw output.";
+  return hits.slice(0, 20).map(l => l.trim()).join("\n");
+}
+function parseGeneric(text){
+  const lines = text.split("\n").filter(Boolean);
+  return lines.slice(0, 10).join("\n") + (lines.length > 10 ? `\n...(${lines.length - 10} more lines)` : "");
+}
+function parseByTool(tool, text){
+  if (!text || !text.trim()) return "(no raw output provided)";
+  switch(tool){
+    case "nmap": return parseNmap(text);
+    case "wireshark": return parseWireshark(text);
+    case "burp":
+    case "zap": return parseBurpZap(text);
+    default: return parseGeneric(text);
+  }
+}
+
+// --- Save ---
+document.getElementById("saveBtn").addEventListener("click", async () => {
+  const target = document.getElementById("target").value.trim();
+  const scanType = document.getElementById("scanType").value;
+  const rawOutput = document.getElementById("rawOutput").value;
+  const notes = document.getElementById("notes").value.trim();
+  const statusEl = document.getElementById("status");
+
+  if (!target) {
+    statusEl.textContent = "Please enter a target.";
+    statusEl.className = "status err";
+    return;
+  }
+
+  const findings = parseByTool(scanType, rawOutput);
+
+  statusEl.textContent = "Saving...";
+  statusEl.className = "status";
+
+  try {
+    const res = await sb(TABLE, {
+      method: "POST",
+      body: JSON.stringify([{
+        target, scan_type: scanType, findings,
+        raw_output: rawOutput, notes: notes || null,
+        scanned_at: new Date().toISOString()
+      }])
+    });
+    if (!res.ok) throw new Error(await res.text());
+    statusEl.textContent = "Saved.";
+    statusEl.className = "status ok";
+    document.getElementById("rawOutput").value = "";
+    document.getElementById("notes").value = "";
+    loadResults();
+  } catch(e) {
+    statusEl.textContent = "Could not save — check your connection. " + e.message;
+    statusEl.className = "status err";
+  }
+});
+
+document.getElementById("clearBtn").addEventListener("click", () => {
+  document.getElementById("target").value = "";
+  document.getElementById("rawOutput").value = "";
+  document.getElementById("notes").value = "";
+  document.getElementById("status").textContent = "";
+});
+
+// --- Load / render ---
+async function loadResults(){
+  const tool = document.getElementById("filterTool").value;
+  const targetFilter = document.getElementById("filterTarget").value.trim();
+  let path = `${TABLE}?select=*&order=scanned_at.desc&limit=100`;
+  if (tool) path += `&scan_type=eq.${encodeURIComponent(tool)}`;
+  if (targetFilter) path += `&target=ilike.*${encodeURIComponent(targetFilter)}*`;
+
+  const body = document.getElementById("resultsBody");
+  const emptyMsg = document.getElementById("emptyMsg");
+  try {
+    const res = await sb(path, { method: "GET" });
+    const rows = await res.json();
+    document.getElementById("count").textContent = `${rows.length} scan${rows.length===1?"":"s"}`;
+    body.innerHTML = "";
+    if (!rows.length) { emptyMsg.style.display = "block"; return; }
+    emptyMsg.style.display = "none";
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      const when = r.scanned_at ? new Date(r.scanned_at).toLocaleString() : "";
+      tr.innerHTML = `
+        <td>${when}</td>
+        <td>${escapeHtml(r.target||"")}</td>
+        <td><span class="pill ${r.scan_type||'other'}">${escapeHtml(r.scan_type||'other')}</span></td>
+        <td class="ports">${escapeHtml(r.findings||"")}</td>
+        <td>${escapeHtml(r.notes||"")}</td>
+      `;
+      body.appendChild(tr);
+    });
+  } catch(e) {
+    body.innerHTML = "";
+    emptyMsg.style.display = "block";
+    emptyMsg.textContent = "Could not load reports — check your connection.";
+  }
+}
+
+document.getElementById("refreshBtn").addEventListener("click", loadResults);
+document.getElementById("filterTool").addEventListener("change", loadResults);
+let filterTimer;
+document.getElementById("filterTarget").addEventListener("input", () => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(loadResults, 300);
+});
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+// --- Theme toggle (per-viewer, local only) ---
+document.getElementById("themeToggle").addEventListener("click", () => {
+  const root = document.documentElement;
+  const current = root.getAttribute("data-theme");
+  root.setAttribute("data-theme", current === "dark" ? "light" : "dark");
+  try { localStorage.setItem("lab-theme", root.getAttribute("data-theme")); } catch(e){}
+});
+try {
+  const saved = localStorage.getItem("lab-theme");
+  if (saved) document.documentElement.setAttribute("data-theme", saved);
+} catch(e){}
+
+loadResults();
+</script>
+
+</body>
+</html>
