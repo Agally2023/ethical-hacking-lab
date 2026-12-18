@@ -78,6 +78,13 @@
   .toolbar{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
   .toolbar input, .toolbar select{ width:auto; min-width:140px; }
   .count{ color:var(--muted); font-size:.8rem; }
+  .stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:24px; }
+  @media (max-width:640px){ .stats{ grid-template-columns:1fr 1fr; } }
+  .stat{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .stat .n{ font-size:1.5rem; font-weight:700; }
+  .stat .l{ color:var(--muted); font-size:.75rem; text-transform:uppercase; letter-spacing:.03em; margin-top:2px; }
+  .iconBtn{ background:none; border:none; color:var(--muted); cursor:pointer; padding:4px 6px; font-size:.95rem; border-radius:6px; }
+  .iconBtn:hover{ background:var(--panel2); color:var(--danger); }
 </style>
 </head>
 <body>
@@ -94,6 +101,13 @@
 </header>
 
 <main>
+
+  <div class="stats" id="statsBar">
+    <div class="stat"><div class="n" id="statScans">–</div><div class="l">Scans logged</div></div>
+    <div class="stat"><div class="n" id="statTargets">–</div><div class="l">Targets</div></div>
+    <div class="stat"><div class="n" id="statPorts">–</div><div class="l">Open ports found</div></div>
+    <div class="stat"><div class="n" id="statAlerts">–</div><div class="l">Burp/ZAP alerts</div></div>
+  </div>
 
   <section class="panel">
     <h2 style="margin-top:0;font-size:1rem;">Log a scan</h2>
@@ -141,6 +155,7 @@
         <option value="other">Other</option>
       </select>
       <button class="secondary" id="refreshBtn">↻ Refresh</button>
+      <button class="secondary" id="exportBtn">⇩ Export CSV</button>
       <span class="count" id="count"></span>
     </div>
     <div class="scroll-x">
@@ -152,6 +167,7 @@
             <th>Tool</th>
             <th>Parsed findings</th>
             <th>Notes</th>
+            <th></th>
           </tr>
         </thead>
         <tbody id="resultsBody"></tbody>
@@ -181,11 +197,21 @@ function sb(path, opts={}){
 }
 
 // --- Parsers: pull a short "findings" summary out of raw tool output ---
+function extractNmapPorts(text){
+  // Matches lines like: "22/tcp   open  ssh   OpenSSH 7.6p1"
+  const re = /^(\d+)\/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)\s*(.*)$/i;
+  return text.split("\n")
+    .map(l => l.trim())
+    .map(l => { const m = l.match(re); return m ? { port:+m[1], proto:m[2], state:m[3], service:m[4], version:m[5].trim() } : null; })
+    .filter(Boolean);
+}
 function parseNmap(text){
-  const lines = text.split("\n");
-  const open = lines.filter(l => /open/i.test(l) && /\/(tcp|udp)/i.test(l));
-  if (!open.length) return "No obvious open-port lines detected.";
-  return open.slice(0, 20).map(l => l.trim()).join("\n");
+  const ports = extractNmapPorts(text);
+  const open = ports.filter(p => p.state.toLowerCase() === "open");
+  if (!ports.length) return "No recognizable port lines detected — paste the full `nmap -sV` output.";
+  return open.length
+    ? open.map(p => `${p.port}/${p.proto} open ${p.service}${p.version ? " — " + p.version : ""}`).join("\n")
+    : "No open ports in this scan.";
 }
 function parseWireshark(text){
   const lines = text.split("\n").filter(Boolean);
@@ -291,15 +317,72 @@ async function loadResults(){
         <td><span class="pill ${r.scan_type||'other'}">${escapeHtml(r.scan_type||'other')}</span></td>
         <td class="ports">${escapeHtml(r.findings||"")}</td>
         <td>${escapeHtml(r.notes||"")}</td>
+        <td><button class="iconBtn" data-id="${r.id}" title="Delete this scan">🗑</button></td>
       `;
       body.appendChild(tr);
     });
+    body.querySelectorAll(".iconBtn").forEach(btn => {
+      btn.addEventListener("click", () => deleteScan(btn.dataset.id));
+    });
+    computeStats(rows);
   } catch(e) {
     body.innerHTML = "";
     emptyMsg.style.display = "block";
     emptyMsg.textContent = "Could not load reports — check your connection.";
   }
 }
+
+async function deleteScan(id){
+  if (!confirm("Delete this scan entry? This can't be undone.")) return;
+  try {
+    const res = await sb(`${TABLE}?id=eq.${id}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(await res.text());
+    loadResults();
+  } catch(e) {
+    alert("Could not delete: " + e.message);
+  }
+}
+
+function computeStats(rows){
+  document.getElementById("statScans").textContent = rows.length;
+  document.getElementById("statTargets").textContent = new Set(rows.map(r => r.target).filter(Boolean)).size;
+  let openPorts = 0, alerts = 0;
+  rows.forEach(r => {
+    const findings = r.findings || "";
+    if (r.scan_type === "nmap") {
+      openPorts += (findings.match(/^\d+\/(tcp|udp)\s+open/gim) || []).length;
+    }
+    if (r.scan_type === "burp" || r.scan_type === "zap") {
+      alerts += findings.split("\n").filter(l => l.trim()).length;
+    }
+  });
+  document.getElementById("statPorts").textContent = openPorts;
+  document.getElementById("statAlerts").textContent = alerts;
+}
+
+function toCsvValue(v){
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s;
+}
+async function exportCsv(){
+  try {
+    const res = await sb(`${TABLE}?select=*&order=scanned_at.desc&limit=1000`, { method: "GET" });
+    const rows = await res.json();
+    const cols = ["scanned_at","target","scan_type","findings","notes"];
+    const csv = [cols.join(",")]
+      .concat(rows.map(r => cols.map(c => toCsvValue(r[c])).join(",")))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lab-scans-${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch(e) {
+    alert("Could not export: " + e.message);
+  }
+}
+document.getElementById("exportBtn").addEventListener("click", exportCsv);
 
 document.getElementById("refreshBtn").addEventListener("click", loadResults);
 document.getElementById("filterTool").addEventListener("change", loadResults);
